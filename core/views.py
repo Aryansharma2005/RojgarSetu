@@ -651,8 +651,16 @@ def job_detail_view(request, job_id):
         application = Application.objects.filter(job=job, worker=user).first()
         has_applied = bool(application)
 
-    # Fetch associated digital agreement
-    agreement = job.latest_agreement
+    # Fetch associated digital agreement (preferring this worker's own copy if worker)
+    from .models import DigitalAgreement
+    if user and user.role == 'worker':
+        agreement = (
+            DigitalAgreement.objects.filter(job=job, worker=user).first()
+            or DigitalAgreement.objects.filter(job=job, worker__isnull=True).first()
+            or job.latest_agreement
+        )
+    else:
+        agreement = job.latest_agreement
     is_owner = bool(user and user.id == job.employer.id)
 
     context = {
@@ -1066,9 +1074,13 @@ def chat_room_view(request, room_id):
 
     is_phone_unlocked = contract and contract.status == 'active'
 
-    # Check for corresponding DigitalAgreement
+    # Check for corresponding DigitalAgreement dedicated to this room's worker
     from .models import DigitalAgreement
-    digital_agreement = DigitalAgreement.objects.filter(job=room.job).first()
+    digital_agreement = (
+        DigitalAgreement.objects.filter(job=room.job, worker=room.worker).first()
+        or DigitalAgreement.objects.filter(job=room.job, worker__isnull=True).first()
+        or DigitalAgreement.objects.filter(job=room.job).first()
+    )
 
     # Category-specific & context-aware suggestive questions for the Employer (Gemini Flash + Fallback)
     lang = request.session.get('lang', 'en')
@@ -1294,21 +1306,69 @@ def forward_presigned_contract(request, room_id):
     room = get_object_or_404(ChatRoom, id=room_id, application__job__employer=user)
     job = room.application.job
 
-    # Attach or forward the DigitalAgreement to the chat room
-    from .models import DigitalAgreement, AgreementAuditLog
-    digital_agr = DigitalAgreement.objects.filter(job=job).first()
-    if digital_agr:
-        digital_agr.worker = room.application.worker
+    # Attach or clone a dedicated DigitalAgreement for THIS worker (supports multiple hires per job)
+    from .models import DigitalAgreement, AgreementAuditLog, AgreementSignature
+    from .agreement_engine import generate_agreement_number
+    target_worker = room.application.worker
+    digital_agr = DigitalAgreement.objects.filter(job=job, worker=target_worker).first()
+    prev_status = 'PUBLISHED_AWAITING_WORKER'
+
+    if not digital_agr:
+        unassigned_agr = DigitalAgreement.objects.filter(job=job, worker__isnull=True).first()
+        if unassigned_agr:
+            digital_agr = unassigned_agr
+            prev_status = digital_agr.status
+            digital_agr.worker = target_worker
+            digital_agr.status = 'WORKER_REVIEW_PENDING'
+            digital_agr.save()
+        else:
+            template_agr = DigitalAgreement.objects.filter(job=job).order_by('created_at').first()
+            if template_agr:
+                digital_agr = DigitalAgreement.objects.create(
+                    agreement_number=generate_agreement_number(job.category),
+                    job=job,
+                    employer=template_agr.employer,
+                    worker=target_worker,
+                    category=template_agr.category,
+                    template=template_agr.template,
+                    template_version=template_agr.template_version,
+                    agreement_version=template_agr.agreement_version,
+                    status='WORKER_REVIEW_PENDING',
+                    job_data_snapshot=template_agr.job_data_snapshot,
+                    compiled_agreement_html=template_agr.compiled_agreement_html,
+                    compiled_agreement_text=template_agr.compiled_agreement_text,
+                    document_hash=template_agr.document_hash,
+                    employer_signature_data=template_agr.employer_signature_data,
+                    employer_signed_at=template_agr.employer_signed_at,
+                    employer_declaration_affirmed=template_agr.employer_declaration_affirmed,
+                    employer_auth_method=template_agr.employer_auth_method,
+                )
+                emp_sig = AgreementSignature.objects.filter(agreement=template_agr, role='employer').first()
+                if emp_sig:
+                    AgreementSignature.objects.create(
+                        agreement=digital_agr,
+                        signer=emp_sig.signer,
+                        role='employer',
+                        signature_data=emp_sig.signature_data,
+                        document_hash_at_signing=emp_sig.document_hash_at_signing,
+                        document_version=emp_sig.document_version,
+                        signed_at=emp_sig.signed_at,
+                        ip_address=emp_sig.ip_address,
+                        user_agent=emp_sig.user_agent,
+                    )
+    elif digital_agr.status in ('PUBLISHED_AWAITING_WORKER', 'EMPLOYER_SIGNED'):
+        prev_status = digital_agr.status
         digital_agr.status = 'WORKER_REVIEW_PENDING'
         digital_agr.save()
 
+    if digital_agr:
         AgreementAuditLog.objects.create(
             agreement=digital_agr,
             actor=user,
             event_type='FORWARDED_TO_WORKER',
-            previous_status='PUBLISHED_AWAITING_WORKER',
-            new_status='WORKER_REVIEW_PENDING',
-            metadata={'chat_room_id': str(room.id), 'worker_id': str(room.application.worker.id)}
+            previous_status=prev_status,
+            new_status=digital_agr.status,
+            metadata={'chat_room_id': str(room.id), 'worker_id': str(target_worker.id)}
         )
 
     contract, created = Contract.objects.get_or_create(
