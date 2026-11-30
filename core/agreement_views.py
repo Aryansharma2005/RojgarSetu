@@ -177,7 +177,13 @@ def agreement_worker_review_view(request, agreement_id):
         return redirect('job_detail', job_id=agreement.job.id)
 
     if agreement.worker and agreement.worker != user:
-        raise Http404("You are not authorized to review this agreement.")
+        messages.warning(
+            request,
+            "यह अनुबंध किसी अन्य कारीगर के साथ पहले ही पूरा हो चुका है।"
+            if lang == 'hi'
+            else "This job agreement has already been executed with another candidate."
+        )
+        return redirect('job_detail', job_id=agreement.job.id)
 
     if request.method == 'POST':
         signature_data = request.POST.get('signature_data', '').strip()

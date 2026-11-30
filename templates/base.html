@@ -480,10 +480,11 @@
                     entries.forEach(function (entry) {
                         if (entry.isIntersecting) {
                             footerEl.classList.add('is-visible');
-                            obs.unobserve(footerEl);
+                        } else {
+                            footerEl.classList.remove('is-visible');
                         }
                     });
-                }, { threshold: 0.12 });
+                }, { threshold: 0.08 });
                 obs.observe(footerEl);
             } else {
                 footerEl.classList.add('is-visible');

@@ -25,6 +25,25 @@
         opacity: 0;
     }
 
+    .login-side-left {
+        opacity: 0;
+        transform: translateX(-28px) scale(0.97);
+        transition: opacity 0.85s cubic-bezier(0.16, 1, 0.3, 1), transform 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .login-side-right {
+        opacity: 0;
+        transform: translateX(28px) scale(0.97);
+        transition: opacity 0.85s cubic-bezier(0.16, 1, 0.3, 1), transform 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .login-side-left.is-ready {
+        opacity: 0.9;
+        transform: translateX(0) scale(1);
+    }
+    .login-side-right.is-ready {
+        opacity: 0.9;
+        transform: translateX(0) scale(1);
+    }
+
     .mask-soft-dissolve-left {
         -webkit-mask-image: radial-gradient(
             ellipse 38% 42% at 45% 50%,
@@ -84,12 +103,12 @@
 {% block content %}
 <div class="relative w-full min-h-[calc(100vh-4.05rem)] bg-white overflow-hidden flex flex-col justify-center items-center px-4 sm:px-6 lg:px-8 py-10">
 
-    <!-- Soft Feathered Side Portraits (Matching Registration Page Aesthetic) -->
-    <div class="hidden lg:block absolute -left-8 xl:left-0 top-1/2 -translate-y-1/2 w-[40%] max-w-[620px] h-[78vh] max-h-[720px] pointer-events-none select-none opacity-90">
-        <img src="{% static 'images/register_worker.jpg' %}" alt="" class="w-full h-full object-cover object-center mask-soft-dissolve-left">
+    <!-- Soft Feathered Side Portraits (Synchronized Smooth Entrance) -->
+    <div id="login-side-left" class="login-side-left hidden lg:block absolute -left-8 xl:left-0 top-1/2 -translate-y-1/2 w-[40%] max-w-[620px] h-[78vh] max-h-[720px] pointer-events-none select-none">
+        <img id="login-img-left" src="{% static 'images/register_worker.jpg' %}" alt="" decoding="async" class="w-full h-full object-cover object-center mask-soft-dissolve-left">
     </div>
-    <div class="hidden lg:block absolute -right-8 xl:right-0 top-1/2 -translate-y-1/2 w-[40%] max-w-[620px] h-[78vh] max-h-[720px] pointer-events-none select-none opacity-90">
-        <img src="{% static 'images/register_hirer.jpg' %}" alt="" class="w-full h-full object-cover object-center mask-soft-dissolve-right">
+    <div id="login-side-right" class="login-side-right hidden lg:block absolute -right-8 xl:right-0 top-1/2 -translate-y-1/2 w-[40%] max-w-[620px] h-[78vh] max-h-[720px] pointer-events-none select-none">
+        <img id="login-img-right" src="{% static 'images/register_hirer.jpg' %}" alt="" decoding="async" class="w-full h-full object-cover object-center mask-soft-dissolve-right">
     </div>
 
     <!-- Centered Minimalist Content -->
@@ -172,6 +191,34 @@
                     icon.setAttribute('data-lucide', isHidden ? 'eye-off' : 'eye');
                     if (window.lucide) lucide.createIcons();
                 }
+            });
+        }
+
+        // Reveal both background portraits together once both images finish decoding
+        var leftWrap = document.getElementById('login-side-left');
+        var rightWrap = document.getElementById('login-side-right');
+        var leftImg = document.getElementById('login-img-left');
+        var rightImg = document.getElementById('login-img-right');
+        if (leftWrap && rightWrap && leftImg && rightImg) {
+            function whenReady(img) {
+                return new Promise(function (resolve) {
+                    if (img.complete) {
+                        if (typeof img.decode === 'function') img.decode().then(resolve, resolve);
+                        else resolve();
+                    } else {
+                        img.addEventListener('load', function () {
+                            if (typeof img.decode === 'function') img.decode().then(resolve, resolve);
+                            else resolve();
+                        }, { once: true });
+                        img.addEventListener('error', resolve, { once: true });
+                    }
+                });
+            }
+            Promise.all([whenReady(leftImg), whenReady(rightImg)]).then(function () {
+                requestAnimationFrame(function () {
+                    leftWrap.classList.add('is-ready');
+                    rightWrap.classList.add('is-ready');
+                });
             });
         }
     })();

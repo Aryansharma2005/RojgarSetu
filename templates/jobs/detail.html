@@ -275,7 +275,12 @@
                             </a>
                             {% endif %}
                         {% elif current_user and current_user.role == 'worker' %}
-                            {% if agreement.status == 'FULLY_EXECUTED' or application and application.status == 'contract_accepted' %}
+                            {% if agreement.worker and agreement.worker != current_user %}
+                            <span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[11px] font-medium bg-neutral-100 text-neutral-600 border border-neutral-200/80">
+                                <i data-lucide="lock" class="w-3.5 h-3.5 text-neutral-500"></i>
+                                <span>Agreement Assigned to Selected Candidate</span>
+                            </span>
+                            {% elif agreement.status == 'FULLY_EXECUTED' or application and application.status == 'contract_accepted' %}
                             <a href="{% url 'agreement_worker_review' agreement.id %}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-neutral-100 hover:bg-neutral-200 text-neutral-900 transition">
                                 <i data-lucide="eye" class="w-3.5 h-3.5"></i>
                                 <span>View Signed Agreement</span>
